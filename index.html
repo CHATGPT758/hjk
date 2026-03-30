@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: transparent;
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  padding: 4px;
+  overflow-x: hidden;
+}
+
+.panel {
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 12px;
+  padding: 8px;
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid #e1e8ed;
+  margin: 0 auto;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+}
+
+.panel-title {
+  font-weight: 700;
+  color: #1a73e8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  background: #34a853;
+  border-radius: 50%;
+  animation: blink 2s infinite;
+}
+
+@keyframes blink {
+  0% { opacity: 1; }
+  50% { opacity: 0.5; }
+  100% { opacity: 1; }
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #f8fbff;
+  border: 1px solid #d0e3ff;
+  border-radius: 10px;
+  padding: 6px;
+  margin-bottom: 6px;
+  transition: all 0.2s ease-in-out;
+  text-decoration: none;
+}
+
+.card:hover {
+  transform: translateY(-1px);
+  background: #ffffff;
+  border-color: #1a73e8;
+}
+
+.avatar-ring {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  padding: 2px;
+  background: linear-gradient(45deg, #1a73e8, #6aacda);
+  flex-shrink: 0;
+}
+
+.avatar-ring img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  background: white;
+}
+
+.card-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 600;
+  color: #202124;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sub {
+  font-size: 9px;
+  color: #5f6368;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.rating-tag {
+  color: #1a73e8;
+  font-weight: 600;
+}
+
+.time {
+  font-size: 8px;
+  color: #80868b;
+  white-space: nowrap;
+}
+
+.skeleton {
+  height: 45px;
+  border-radius: 10px;
+  background: #f1f3f4;
+  margin-bottom: 6px;
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { background-color: #f1f3f4; }
+  50% { background-color: #e8eaed; }
+}
+
+.error {
+  font-size: 10px;
+  color: #d93025;
+  text-align: center;
+  padding: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="root">
+  <div class="panel">
+    <div class="panel-title"><span class="dot"></span> Searching...</div>
+    <div class="skeleton"></div>
+    <div class="skeleton"></div>
+    <div class="skeleton"></div>
+  </div>
+</div>
+
+<script>
+const CLUB  = 'alien-chess-hub';
+const API   = 'https://api.chess.com/pub';
+const COUNT = 5;
+
+const RATING_KEYS = [
+  ['chess_rapid', '🕐', 'Rapid'],
+  ['chess_blitz', '⚡', 'Blitz'],
+  ['chess_bullet', '🚀', 'Bullet']
+];
+
+function getBestRating(stats) {
+  let best = 0, icon = '♟', label = 'Unrated';
+  for(const [key, ic, lbl] of RATING_KEYS) {
+    const val = stats?.[key]?.last?.rating || stats?.[key]?.best?.rating || 0;
+    if(val > best) { best = val; icon = ic; label = lbl; }
+  }
+  return best ? { value: best, icon, label } : { value: '---', icon: '♟', label: 'New' };
+}
+
+function timeAgo(ts) {
+  const s = Math.floor(Date.now() / 1000) - ts;
+  if(s < 60) return 'Now';
+  const m = Math.floor(s / 60);
+  if(m < 60) return m + 'm';
+  const h = Math.floor(m / 60);
+  if(h < 24) return h + 'h';
+  return Math.floor(h / 24) + 'd';
+}
+
+async function load() {
+  const root = document.getElementById('root');
+
+  try {
+    const res = await fetch(`${API}/club/${CLUB}/members`);
+    const data = await res.json();
+
+    const all = [...(data.weekly||[]), ...(data.monthly||[]), ...(data.all_time||[])];
+    const seen = new Set();
+    const unique = all.filter(m => {
+      if(seen.has(m.username)) return false;
+      seen.add(m.username);
+      return true;
+    });
+
+    unique.sort((a, b) => (b.joined || 0) - (a.joined || 0));
+    const newest = unique.slice(0, COUNT);
+
+    const details = await Promise.all(newest.map(async m => {
+      try {
+        const [pRes, sRes] = await Promise.all([
+          fetch(`${API}/player/${m.username}`),
+          fetch(`${API}/player/${m.username}/stats`)
+        ]);
+        return {
+          username: m.username,
+          profile: await pRes.json(),
+          stats: await sRes.json(),
+          joined: m.joined
+        };
+      } catch {
+        return { username: m.username, profile: {}, stats: {}, joined: m.joined };
+      }
+    }));
+
+    root.innerHTML = `
+      <div class="panel">
+        <div class="panel-title">
+          <span class="dot"></span>
+          New Members
+        </div>
+        ${details.map(({username, profile, stats, joined}) => {
+          const avatar = profile.avatar || 'https://www.chess.com/bundles/web/images/noavatar_l.84a92436@2x.gif';
+          const rating = getBestRating(stats);
+
+          return `
+            <a href="https://www.chess.com/member/${username}" target="_blank" class="card">
+              <div class="avatar-ring">
+                <img src="${avatar}" />
+              </div>
+              <div class="card-info">
+                <div class="name">@${username}</div>
+                <div class="sub">
+                  ${rating.icon} <span class="rating-tag">${rating.value}</span>
+                </div>
+              </div>
+              <div class="time">${timeAgo(joined)}</div>
+            </a>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+  } catch(e) {
+    root.innerHTML = `<div class="panel"><div class="error">Failed</div></div>`;
+  }
+}
+
+load();
+setInterval(load, 60000);
+</script>
+
+</body>
+</html>
